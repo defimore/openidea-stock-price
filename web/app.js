@@ -8,6 +8,7 @@ const el = {
   refresh: document.getElementById("refresh"),
   rows: document.getElementById("rows"),
   head: document.getElementById("head"),
+  headAmount: document.querySelector("#head .col-amount"),
   empty: document.getElementById("empty"),
   notice: document.getElementById("notice"),
   count: document.getElementById("count"),
@@ -120,9 +121,6 @@ function applySettings() {
   root.style.setProperty("--up", redUp ? "#d9363e" : "#1f9d55");
   root.style.setProperty("--down", redUp ? "#1f9d55" : "#d9363e");
   el.cadence.textContent = autoRefresh ? `每 ${refreshSecs} 秒` : "手动刷新";
-  el.head.style.gridTemplateColumns = showAmount
-    ? "minmax(110px, 1fr) 88px 82px 88px 22px"
-    : "minmax(110px, 1fr) 88px 88px 22px";
   el.cadence.dataset.range = showRange ? "1" : "0";
   el.cadence.dataset.amount = showAmount ? "1" : "0";
   scheduleRefresh();
@@ -150,6 +148,8 @@ function render() {
   el.empty.hidden = hasRows;
   el.rows.hidden = !hasRows;
   el.head.hidden = !hasRows;
+  // 关掉成交额时表头这一格也要一起消失，否则「成交额」会被挤进后面 22px 的操作列。
+  el.headAmount.hidden = !showAmount;
 
   el.count.textContent = `${state.symbols.length} 只`;
 
