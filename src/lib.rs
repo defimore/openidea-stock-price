@@ -224,7 +224,7 @@ impl StockWatch {
         true
     }
 
-    /// 拉一轮行情并推给面板；先东方财富，缺价再补腾讯。
+    /// 拉一轮行情并推给面板；东财为主，哪只没价就单独补哪只。
     fn refresh(&mut self) {
         self.ensure_loaded();
         if self.entries.is_empty() {
@@ -233,9 +233,12 @@ impl StockWatch {
             return;
         }
         let mut quotes = fetch_eastmoney(&self.entries).unwrap_or_default();
-        // 东财在盘前只给静态字段：用腾讯补一次，至少显示昨收。
-        if quotes.is_empty() || quotes.iter().all(|q| q.price.is_none()) {
-            if let Ok(fallback) = fetch_tencent(&self.entries) {
+        // 缺价要按「只」算：东财完全可能给 A 现价、却把 B 的 f2 留成 "-" 甚至整只不返回。
+        // 只要还有一只没有现价，就拿腾讯单独补这几只 —— 不能等全部缺价才补，否则
+        // 一条有效行情就会把其他行的兜底一起关掉。
+        let missing = missing_entries(&quotes, &self.entries);
+        if !missing.is_empty() {
+            if let Ok(fallback) = fetch_tencent(&missing) {
                 quotes = merge(quotes, fallback, &self.entries);
             }
         }
@@ -564,6 +567,21 @@ fn fetch_tencent(entries: &[Entry]) -> Result<Vec<Quote>, String> {
     Ok(out)
 }
 
+/// 这一轮还拿不到现价的自选：主源整只没返回，或只给了昨收这类静态字段。
+///
+/// 判断粒度是单只，不是整批 —— 一只有效行情不该让其他行失去兜底。
+fn missing_entries(quotes: &[Quote], entries: &[Entry]) -> Vec<Entry> {
+    entries
+        .iter()
+        .filter(|entry| {
+            !quotes
+                .iter()
+                .any(|q| q.symbol == entry.symbol && q.price.is_some())
+        })
+        .cloned()
+        .collect()
+}
+
 /// 东财与腾讯合并：东财有价的优先，缺的用腾讯补。
 fn merge(primary: Vec<Quote>, fallback: Vec<Quote>, entries: &[Entry]) -> Vec<Quote> {
     entries
@@ -880,5 +898,189 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].price, Some(1525.5), "东财没价，用腾讯的");
         assert_eq!(merged[1].price, Some(12.09));
+    }
+
+    /* ---------- 备用行情按只补齐 ---------- */
+
+    use openidea_plugin::HttpResponse;
+
+    fn two_entries() -> Vec<Entry> {
+        vec![
+            Entry { symbol: "sh600519".into(), name: "贵州茅台".into() },
+            Entry { symbol: "sz000001".into(), name: "平安银行".into() },
+        ]
+    }
+
+    /// 装上只给三个行情域名的 mock，并交出一份自选（绕开写盘）。
+    fn plugin_with(entries: Vec<Entry>) -> StockWatch {
+        let mut plugin = StockWatch::default();
+        plugin.ensure_loaded();
+        plugin.entries = entries;
+        plugin.quotes.clear();
+        plugin
+    }
+
+    fn net_host(
+        handler: impl Fn(&HttpRequest) -> Result<HttpResponse, Error> + 'static,
+    ) -> MockHost {
+        let host = MockHost::install().with_capabilities(&[
+            "net:push2.eastmoney.com",
+            "net:qt.gtimg.cn",
+            "net:smartbox.gtimg.cn",
+        ]);
+        host.on_fetch(handler);
+        host
+    }
+
+    fn ok_text(body: String) -> Result<HttpResponse, Error> {
+        Ok(HttpResponse { status: 200, headers: vec![], body: body.into_bytes() })
+    }
+
+    /// 东财 `data.diff` 里的一行；`price` 传 `"-"` 就是「只有昨收」。
+    fn em_row(code: &str, market: f64, price: &str, prev: f64) -> serde_json::Value {
+        serde_json::json!({
+            "f2": price, "f3": "-", "f4": "-", "f5": 1200, "f6": 240000,
+            "f12": code, "f13": market, "f14": "", "f15": "-", "f16": "-", "f17": "-", "f18": prev
+        })
+    }
+
+    /// 腾讯 `v_<symbol>="1~名称~代码~现价~昨收~…"`，凑够解析器要的 35 段。
+    fn tx_body(rows: &[(&str, &str, &str)]) -> String {
+        rows.iter()
+            .map(|(symbol, price, prev)| {
+                let mut parts: Vec<String> = vec![
+                    "1".into(),
+                    "股票".into(),
+                    symbol[2..].to_owned(),
+                    (*price).into(),
+                    (*prev).into(),
+                    (*price).into(),
+                    "1200".into(),
+                ];
+                while parts.len() < 29 {
+                    parts.push("-".into());
+                }
+                // 14 位时间戳后面紧跟涨跌、涨跌幅、最高、最低。
+                parts.push("20261211150000".into());
+                for value in ["0.00", "0.00", "0.00", "0.00"] {
+                    parts.push(value.into());
+                }
+                while parts.len() < 35 {
+                    parts.push("-".into());
+                }
+                format!("v_{symbol}=\"{}\";", parts.join("~"))
+            })
+            .collect()
+    }
+
+    /// 面板收到的最后一条推送，当成 JSON 读。
+    fn last_push(host: &MockHost) -> serde_json::Value {
+        let (view, text) = host.view_messages().pop().expect("一条推送");
+        assert_eq!(view, VIEW);
+        serde_json::from_str(&text).expect("推送是 JSON")
+    }
+
+    fn price_of(push: &serde_json::Value, symbol: &str) -> Option<f64> {
+        push.get("items")?
+            .as_array()?
+            .iter()
+            .find(|q| q.get("symbol").and_then(|s| s.as_str()) == Some(symbol))?
+            .get("price")?
+            .as_f64()
+    }
+
+    fn symbols_returned(host: &MockHost) -> Vec<String> {
+        host.requests()
+            .iter()
+            .map(|r| r.url.clone())
+            .collect()
+    }
+
+    /// 东财给了 A 现价、B 只有 `f2: "-"`：B 必须用腾讯补上，A 的东财价不能被动。
+    #[test]
+    fn refresh_fills_the_symbol_that_has_no_primary_price() {
+        let host = net_host(|req| {
+            if req.url.starts_with("https://push2.eastmoney.com") {
+                let body = serde_json::json!({ "data": { "diff": [
+                    em_row("600519", 1.0, "100.0", 99.0),
+                    em_row("000001", 0.0, "-", 20.0),
+                ]}});
+                return ok_text(body.to_string());
+            }
+            if req.url.starts_with("https://qt.gtimg.cn") {
+                return ok_text(tx_body(&[("sz000001", "21.0", "20.0")]));
+            }
+            panic!("不该请求 {}", req.url);
+        });
+        let mut plugin = plugin_with(two_entries());
+        let ctx = host.invocation();
+        plugin.handle(VIEW, ViewEvent::Message(r#"{"op":"refresh"}"#.to_owned()), &ctx).unwrap();
+
+        let push = last_push(&host);
+        assert_eq!(price_of(&push, "sh600519"), Some(100.0), "A 的东财价要原样保留");
+        assert_eq!(price_of(&push, "sz000001"), Some(21.0), "B 缺现价，要用腾讯补齐");
+
+        // 兜底只问缺的那一只，不把整张自选再抓一遍。
+        let tx: Vec<String> = symbols_returned(&host)
+            .into_iter()
+            .filter(|url| url.starts_with("https://qt.gtimg.cn"))
+            .collect();
+        assert_eq!(tx.len(), 1, "{tx:?}");
+        assert!(tx[0].contains("sz000001") && !tx[0].contains("sh600519"), "{}", tx[0]);
+    }
+
+    /// 东财整只没返回 B：同样要补，不能因为 A 有价就跳过。
+    #[test]
+    fn refresh_fills_a_symbol_the_primary_response_omits() {
+        let host = net_host(|req| {
+            if req.url.starts_with("https://push2.eastmoney.com") {
+                let body = serde_json::json!({ "data": { "diff": [
+                    em_row("600519", 1.0, "101.0", 99.0),
+                ]}});
+                return ok_text(body.to_string());
+            }
+            if req.url.starts_with("https://qt.gtimg.cn") {
+                return ok_text(tx_body(&[("sz000001", "20.5", "20.0")]));
+            }
+            panic!("不该请求 {}", req.url);
+        });
+        let mut plugin = plugin_with(two_entries());
+        let ctx = host.invocation();
+        plugin.handle(VIEW, ViewEvent::Message(r#"{"op":"refresh"}"#.to_owned()), &ctx).unwrap();
+
+        let push = last_push(&host);
+        assert_eq!(price_of(&push, "sh600519"), Some(101.0));
+        assert_eq!(price_of(&push, "sz000001"), Some(20.5), "没返回的行也要兜底");
+    }
+
+    /// 两只都缺价时（盘前／限流），腾讯那一次请求就把两只一起带上。
+    #[test]
+    fn refresh_asks_the_fallback_once_for_every_priceless_symbol() {
+        let host = net_host(|req| {
+            if req.url.starts_with("https://push2.eastmoney.com") {
+                let body = serde_json::json!({ "data": { "diff": [
+                    em_row("600519", 1.0, "-", 99.0),
+                    em_row("000001", 0.0, "-", 20.0),
+                ]}});
+                return ok_text(body.to_string());
+            }
+            if req.url.starts_with("https://qt.gtimg.cn") {
+                return ok_text(tx_body(&[("sh600519", "98.0", "99.0"), ("sz000001", "20.1", "20.0")]));
+            }
+            panic!("不该请求 {}", req.url);
+        });
+        let mut plugin = plugin_with(two_entries());
+        let ctx = host.invocation();
+        plugin.handle(VIEW, ViewEvent::Message(r#"{"op":"refresh"}"#.to_owned()), &ctx).unwrap();
+
+        let push = last_push(&host);
+        assert_eq!(price_of(&push, "sh600519"), Some(98.0));
+        assert_eq!(price_of(&push, "sz000001"), Some(20.1));
+        let tx: Vec<String> = symbols_returned(&host)
+            .into_iter()
+            .filter(|url| url.starts_with("https://qt.gtimg.cn"))
+            .collect();
+        assert_eq!(tx.len(), 1, "缺两只也只请求一次：{tx:?}");
+        assert!(tx[0].contains("sh600519") && tx[0].contains("sz000001"), "{}", tx[0]);
     }
 }

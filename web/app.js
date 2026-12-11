@@ -101,11 +101,21 @@ function mergeSettings(incoming) {
   return changed;
 }
 
+/**
+ * 插件推来的是一整份快照，不是增量。所以这一轮没返回的行必须跟着失效：接口漏返回
+ * （东财 data.diff 少了某只、腾讯也没补上）时如果继续挂着上一轮的价格，底部时间已经
+ * 往前走了，行里却是旧价 —— 等于把上一次的结果算进这一次成功的刷新里。
+ */
 function applyQuotes(items) {
+  const returned = new Set();
   for (const item of items) {
+    returned.add(item.symbol);
     state.quotes.set(item.symbol, item);
     const known = state.symbols.find((s) => s.symbol === item.symbol);
     if (known && item.name) known.name = item.name;
+  }
+  for (const key of [...state.quotes.keys()]) {
+    if (!returned.has(key)) state.quotes.delete(key);
   }
   clearTimeout(state.syncTimer);
   state.busy = false;

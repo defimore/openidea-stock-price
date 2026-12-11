@@ -1,11 +1,11 @@
 id = "zry.stock-price"
 name = "Stock Watch"
-version = "0.1.9"
+version = "0.1.10"
 description = "底部「自选股」面板：按名称或代码搜索沪深京 A 股加入自选，列表显示现价与涨跌，支持手动刷新和自动刷新。不需要 API Key，不收集任何数据。"
 authors = ["zry"]
 license = "MIT"
 categories = ["tools"]
-change-notes = "0.1.9 — 关掉「显示成交额」时表头那一格也一起隐藏。"
+change-notes = "0.1.10 — 备用行情改为按只补齐（一只缺价不再拖累别的行），并让每轮刷新只显示这一轮真的返回了的价格。"
 engines.openidea = "^1.22"
 # 插件自身的图标（设置 › 插件、市场卡片）：实心上行折线图，亮/暗各一份。
 icon = "icons/icon.svg"
