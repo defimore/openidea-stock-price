@@ -6,6 +6,6 @@
 repository = "https://github.com/defimore/openidea-stock-price"
 
 [[versions]]
-version = "0.1.10"
-package = "https://github.com/defimore/openidea-stock-price/releases/download/v0.1.10/zry.stock-price-0.1.10.oiplugin"
-sha256 = "a1529830aaf2092758b26196ec34617cde44099ea9698d1fa3028473a46f21a6"
+version = "0.1.11"
+package = "https://github.com/defimore/openidea-stock-price/releases/download/v0.1.11/zry.stock-price-0.1.11.oiplugin"
+sha256 = "d1d3b3a666ebcc36727832ee144ca683e4c9c7e4c842c92c28a259bbf01ebc93"
