@@ -209,6 +209,22 @@ function quote(entry, price, pct) {
   check("B 重新出现 21.00", rowOf(panel.rows.innerHTML, B.symbol).includes("21.00"), rowOf(panel.rows.innerHTML, B.symbol));
 }
 
+/* 5. 插件说某行是「这一轮没拿到、沿用上一次」：价格还在，但要标延迟。 */
+{
+  console.log("\n延迟行");
+  const panel = loadPanel();
+  panel.push({ op: "state", settings: SETTINGS, symbols: [A, B] });
+  panel.push({
+    op: "quotes",
+    items: [quote(A, 100.0, 1.01), { ...quote(B, 20.0, 0.5), delayed: true }],
+  });
+  const rowB = rowOf(panel.rows.innerHTML, B.symbol);
+  check("B 的价格仍然显示 20.00", rowB.includes("20.00"), rowB);
+  check("B 带「延迟」标记", rowB.includes("延迟"), rowB);
+  check("A 不带延迟标记", !rowOf(panel.rows.innerHTML, A.symbol).includes("延迟"));
+  check("底栏报告 1 只延迟", panel.updated.textContent.includes("1 只延迟"), panel.updated.textContent);
+}
+
 console.log(`\n${checks - failures}/${checks} 通过`);
 if (failures > 0) {
   process.exitCode = 1;

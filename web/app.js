@@ -28,6 +28,7 @@ const state = {
   syncTimer: 0,
   gotState: false,
   busy: false,
+  updatedLabel: "",
 };
 
 /* ---------- 与插件通信 ---------- */
@@ -120,7 +121,7 @@ function applyQuotes(items) {
   clearTimeout(state.syncTimer);
   state.busy = false;
   el.refresh.classList.remove("busy");
-  el.updated.textContent = `${clock()} 更新`;
+  state.updatedLabel = `${clock()} 更新`;
   render();
 }
 
@@ -162,6 +163,7 @@ function render() {
   el.headAmount.hidden = !showAmount;
 
   el.count.textContent = `${state.symbols.length} 只`;
+  let delayedRows = 0;
 
   const html = state.symbols
     .map((entry) => {
@@ -172,6 +174,9 @@ function render() {
       const pct = quote ? number(quote.pct) : null;
       const change = quote ? number(quote.change) : null;
       const stale = quote?.stale === true;
+      // 这一轮接口没给这只：价格沿用上一次，标「延迟」，别让数字凭空消失。
+      const delayed = quote?.delayed === true;
+      if (delayed) delayedRows += 1;
       // pctColor 关掉时整列不染色，与名称、现价同色同字重，只留数字本身表达涨跌。
       // 没有行情时的「—」也跟着走 mono，免得同一列里一半常规、一半加粗。
       const tone =
@@ -205,7 +210,7 @@ function render() {
         : `${name} ${code}`;
       return `<li class="row" data-symbol="${escapeHtml(entry.symbol)}" title="${escapeHtml(title)}">
         <span class="name"><span class="name-text">${name}</span><span class="code">${code}</span></span>
-        <span class="num price${stale ? " stale" : ""}">${priceText}${stale ? '<span class="stale-tag">昨收</span>' : ""}</span>
+        <span class="num price${stale || delayed ? " stale" : ""}">${priceText}${delayed ? '<span class="stale-tag">延迟</span>' : stale ? '<span class="stale-tag">昨收</span>' : ""}</span>
         <span class="num pct ${tone}">${pctText}</span>
         ${showAmount ? `<span class="num amount">${amountText}</span>` : ""}
         <button class="drop" title="从自选中移除" aria-label="移除 ${name}">×</button>
@@ -214,6 +219,7 @@ function render() {
     .join("");
   el.rows.innerHTML = html;
   el.rows.dataset.redUp = String(redUp);
+  el.updated.textContent = state.updatedLabel + (delayedRows > 0 ? ` · ${delayedRows} 只延迟` : "");
 }
 
 function renderCandidates() {
@@ -294,7 +300,8 @@ el.refresh.addEventListener("click", () => {
   if (state.busy) return;
   state.busy = true;
   el.refresh.classList.add("busy");
-  el.updated.textContent = "刷新中…";
+  state.updatedLabel = "刷新中…";
+  render();
   requestRefresh();
 });
 
@@ -377,7 +384,7 @@ function requestRefresh() {
     state.busy = false;
     el.refresh.classList.remove("busy");
     post({ op: "ready" });
-  }, 3500);
+  }, 6000);
 }
 
 /* ---------- 启动 ---------- */

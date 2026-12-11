@@ -70,6 +70,8 @@ struct Quote {
     amount: Option<f64>,
     /// 只有昨收（盘前、停牌、接口只给了静态字段）。
     stale: bool,
+    /// 这一轮没拿到价，沿用的是上一次的价格（接口漏返回、备用源也失败）。
+    delayed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,21 +234,22 @@ impl StockWatch {
             self.send_quotes();
             return;
         }
-        let mut quotes = fetch_eastmoney(&self.entries).unwrap_or_default();
+        let mut round = fetch_eastmoney(&self.entries).unwrap_or_default();
         // 缺价要按「只」算：东财完全可能给 A 现价、却把 B 的 f2 留成 "-" 甚至整只不返回。
         // 只要还有一只没有现价，就拿腾讯单独补这几只 —— 不能等全部缺价才补，否则
         // 一条有效行情就会把其他行的兜底一起关掉。
-        let missing = missing_entries(&quotes, &self.entries);
+        let missing = missing_entries(&round, &self.entries);
         if !missing.is_empty() {
             if let Ok(fallback) = fetch_tencent(&missing) {
-                quotes = merge(quotes, fallback, &self.entries);
+                round = merge(round, fallback, &self.entries);
             }
         }
-        if quotes.is_empty() {
+        if round.is_empty() && self.quotes.is_empty() {
             self.send_error("行情接口没有返回数据，稍后重试");
             return;
         }
-        self.quotes = quotes;
+        // 推给面板的一定是整份快照：接口这轮漏了谁，就用上一轮的值顶上并标 delayed。
+        self.quotes = snapshot(&self.entries, round, &self.quotes);
         self.send_quotes();
     }
 
@@ -498,6 +501,7 @@ fn fetch_eastmoney(entries: &[Entry]) -> Result<Vec<Quote>, String> {
                 volume: number_field(row, "f5"),
                 amount: number_field(row, "f6"),
                 stale: price.is_none() && prev.is_some(),
+                delayed: false,
             });
         }
     }
@@ -561,6 +565,7 @@ fn fetch_tencent(entries: &[Entry]) -> Result<Vec<Quote>, String> {
                 volume: parse_num(parts[6]),
                 amount,
                 stale: price.is_none() && prev.is_some(),
+                delayed: false,
             });
         }
     }
@@ -616,13 +621,48 @@ fn merge(primary: Vec<Quote>, fallback: Vec<Quote>, entries: &[Entry]) -> Vec<Qu
         .collect()
 }
 
+/// 把这一轮的结果补齐成整份快照。
+///
+/// 接口不保证每轮都把每只都返回：主源可能少了某只，备用源也可能失败。缺的行沿用上一次
+/// 拿到的价格并标 `delayed`，面板据此显示「延迟」而不是让价格凭空消失；从没拿到过的
+/// 才留空价（显示 `—`）。行数永远是自选的行数，不多不少。
+fn snapshot(entries: &[Entry], round: Vec<Quote>, previous: &[Quote]) -> Vec<Quote> {
+    entries
+        .iter()
+        .map(|entry| {
+            let fresh = round.iter().find(|q| q.symbol == entry.symbol);
+            let carried = previous
+                .iter()
+                .find(|q| q.symbol == entry.symbol && q.price.is_some())
+                .map(|old| {
+                    let mut quote = old.clone();
+                    quote.delayed = true;
+                    quote
+                });
+            match fresh {
+                // 这一轮真拿到了价：用新值。
+                Some(quote) if quote.price.is_some() => quote.clone(),
+                // 这一轮只给了静态字段（昨收）：有旧价就顶上去，没有就如实显示昨收。
+                Some(quote) => carried.unwrap_or_else(|| quote.clone()),
+                // 整只没返回：沿用上一次的价，没有就留空价。
+                None => carried.unwrap_or_else(|| Quote {
+                    symbol: entry.symbol.clone(),
+                    name: entry.name.clone(),
+                    delayed: true,
+                    ..Quote::default()
+                }),
+            }
+        })
+        .collect()
+}
+
 fn quote_json(q: &Quote) -> String {
     let num = |v: Option<f64>| match v {
         Some(n) => format!("{n}"),
         None => "null".to_owned(),
     };
     format!(
-        r#"{{"symbol":"{}","name":"{}","price":{},"prev":{},"change":{},"pct":{},"open":{},"high":{},"low":{},"volume":{},"amount":{},"stale":{}}}"#,
+        r#"{{"symbol":"{}","name":"{}","price":{},"prev":{},"change":{},"pct":{},"open":{},"high":{},"low":{},"volume":{},"amount":{},"stale":{},"delayed":{}}}"#,
         escape(&q.symbol),
         escape(&q.name),
         num(q.price),
@@ -634,7 +674,8 @@ fn quote_json(q: &Quote) -> String {
         num(q.low),
         num(q.volume),
         num(q.amount),
-        q.stale
+        q.stale,
+        q.delayed
     )
 }
 
@@ -989,6 +1030,15 @@ mod tests {
             .as_f64()
     }
 
+    fn delayed_of(push: &serde_json::Value, symbol: &str) -> Option<bool> {
+        push.get("items")?
+            .as_array()?
+            .iter()
+            .find(|q| q.get("symbol").and_then(|s| s.as_str()) == Some(symbol))?
+            .get("delayed")?
+            .as_bool()
+    }
+
     fn symbols_returned(host: &MockHost) -> Vec<String> {
         host.requests()
             .iter()
@@ -1082,5 +1132,84 @@ mod tests {
             .collect();
         assert_eq!(tx.len(), 1, "缺两只也只请求一次：{tx:?}");
         assert!(tx[0].contains("sh600519") && tx[0].contains("sz000001"), "{}", tx[0]);
+    }
+
+    /* ---------- 快照必须覆盖整张自选 ---------- */
+
+    fn three_entries() -> Vec<Entry> {
+        vec![
+            Entry { symbol: "sz002272".into(), name: "川润股份".into() },
+            Entry { symbol: "sz002368".into(), name: "太极股份".into() },
+            Entry { symbol: "sz002384".into(), name: "东山精密".into() },
+        ]
+    }
+
+    fn priced(symbol: &str, name: &str, price: f64) -> Quote {
+        Quote { symbol: symbol.into(), name: name.into(), price: Some(price), ..Quote::default() }
+    }
+
+    /// 东财这轮只回第一只、备用源又失败：其余各项必须沿用上一轮的价并标 delayed，
+    /// 不能让面板把价格清空（用户报的就是「只剩最上面一只有价」）。
+    #[test]
+    fn refresh_keeps_prices_the_round_could_not_fill() {
+        let host = net_host(|req| {
+            if req.url.starts_with("https://push2.eastmoney.com") {
+                let body = serde_json::json!({ "data": { "diff": [
+                    em_row("002272", 0.0, "12.56", 13.95),
+                ]}});
+                return ok_text(body.to_string());
+            }
+            if req.url.starts_with("https://qt.gtimg.cn") {
+                return Err(Error::Failed("备用行情超时".to_owned()));
+            }
+            panic!("不该请求 {}", req.url);
+        });
+        let mut plugin = plugin_with(three_entries());
+        plugin.quotes = vec![
+            priced("sz002272", "川润股份", 12.40),
+            priced("sz002368", "太极股份", 12.35),
+            priced("sz002384", "东山精密", 73.22),
+        ];
+        let ctx = host.invocation();
+        plugin.handle(VIEW, ViewEvent::Message(r#"{"op":"refresh"}"#.to_owned()), &ctx).unwrap();
+
+        let push = last_push(&host);
+        assert_eq!(push["items"].as_array().unwrap().len(), 3, "快照要覆盖整张自选");
+        assert_eq!(price_of(&push, "sz002272"), Some(12.56), "这轮拿到的用新价");
+        assert_eq!(delayed_of(&push, "sz002272"), Some(false));
+        assert_eq!(price_of(&push, "sz002368"), Some(12.35), "没返回的沿用上一轮");
+        assert_eq!(delayed_of(&push, "sz002368"), Some(true), "沿用的要标 delayed");
+        assert_eq!(price_of(&push, "sz002384"), Some(73.22));
+        assert_eq!(delayed_of(&push, "sz002384"), Some(true));
+    }
+
+    /// 从没拿到过价的股票也要占一行（空价），不能从快照里消失。
+    #[test]
+    fn snapshot_never_drops_a_watchlist_row() {
+        let entries = three_entries();
+        let snapshot = snapshot(&entries, vec![priced("sz002272", "川润股份", 12.56)], &[]);
+        assert_eq!(snapshot.len(), entries.len());
+        assert_eq!(snapshot[0].price, Some(12.56));
+        assert!(snapshot[1].price.is_none() && snapshot[1].delayed, "空价也要标延迟");
+        assert_eq!(snapshot[2].symbol, "sz002384");
+    }
+
+    /// 两个源都失败、之前也没价：这时候才该报错，而不是推一份空快照。
+    #[test]
+    fn refresh_reports_an_error_only_when_there_is_nothing_at_all() {
+        let host = net_host(|req| {
+            if req.url.starts_with("https://push2.eastmoney.com")
+                || req.url.starts_with("https://qt.gtimg.cn")
+            {
+                return Err(Error::Failed("连不上".to_owned()));
+            }
+            panic!("不该请求 {}", req.url);
+        });
+        let mut plugin = plugin_with(two_entries());
+        let ctx = host.invocation();
+        plugin.handle(VIEW, ViewEvent::Message(r#"{"op":"refresh"}"#.to_owned()), &ctx).unwrap();
+        let (_, text) = host.view_messages().pop().expect("一条推送");
+        let msg: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(msg["op"], "error");
     }
 }
