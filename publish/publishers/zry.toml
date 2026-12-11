@@ -1,0 +1,6 @@
+# 提交到 l0ng-ai/openidea-plugins 的 publishers/zry.toml
+# owners 填有权修改这些条目的 GitHub 账号
+name = "ZRY"
+owners = ["defimore"]
+keys = ["72Ljeu1H6L4CzvM8N5F3iSbO/ypYLjEMKWIqKtgRtfI="]
+revoked-keys = []

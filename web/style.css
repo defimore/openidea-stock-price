@@ -1,0 +1,306 @@
+:root {
+  color-scheme: light dark;
+  --up: #d9363e;
+  --down: #1f9d55;
+  --row-h: 28px;
+}
+
+* { box-sizing: border-box; }
+
+/* .empty / .table-head 自带 display，会盖掉浏览器默认的 [hidden]，这里显式补上。 */
+[hidden] { display: none !important; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--openidea-bg, #ffffff);
+  color: var(--openidea-fg, #1f2328);
+  font-family: var(--openidea-font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-size: var(--openidea-font-size, 13px);
+  -webkit-font-smoothing: antialiased;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.22));
+  flex: none;
+}
+
+.search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.search-icon {
+  position: absolute;
+  left: 8px;
+  width: 13px;
+  height: 13px;
+  color: var(--openidea-fg-muted, #6b7280);
+  pointer-events: none;
+}
+
+#search {
+  width: 100%;
+  height: 26px;
+  padding: 0 74px 0 27px;
+  border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.3));
+  border-radius: 5px;
+  background: var(--openidea-bg-input, var(--openidea-bg-elevated, #fff));
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+#search:focus {
+  border-color: var(--openidea-focus-ring, var(--openidea-accent, #3b82f6));
+}
+
+#search::placeholder { color: var(--openidea-fg-muted, #6b7280); }
+
+.hint {
+  position: absolute;
+  right: 8px;
+  font-size: 10px;
+  color: var(--openidea-fg-muted, #6b7280);
+  border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  padding: 1px 4px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+#search:focus ~ .hint { opacity: 1; }
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--openidea-fg-muted, #6b7280);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--openidea-bg-hover, rgba(128, 128, 128, 0.12));
+  color: var(--openidea-fg, #1f2328);
+}
+
+.icon-btn svg { width: 15px; height: 15px; }
+.icon-btn.busy svg { animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.notice {
+  flex: none;
+  padding: 5px 10px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--openidea-warning, #d97706) 16%, transparent);
+  color: var(--openidea-critical, var(--openidea-fg, #1f2328));
+  border-bottom: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.22));
+}
+
+/* 名称列封顶 + 末尾一列弹性空白：面板拉宽时列间距离不变，价格不会被顶到屏幕另一头。 */
+.table-head, .row {
+  display: grid;
+  grid-template-columns: var(--cols, minmax(92px, 172px) 84px 76px 86px 22px minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+}
+
+.table-head {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--openidea-fg-muted, #6b7280);
+  border-bottom: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.22));
+}
+
+.col-price, .col-pct, .col-amount { text-align: right; }
+
+.rows {
+  --cols: minmax(92px, 172px) 84px 76px 86px 22px minmax(0, 1fr);
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  height: var(--row-h);
+  padding: 0 8px;
+  cursor: default;
+}
+
+.row:hover { background: var(--openidea-bg-hover, rgba(128, 128, 128, 0.10)); }
+
+.name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code {
+  flex: none;
+  font-size: 11px;
+  color: var(--openidea-fg-muted, #6b7280);
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.price.stale { color: var(--openidea-fg-muted, #6b7280); }
+
+.stale-tag {
+  margin-left: 3px;
+  font-size: 10px;
+  color: var(--openidea-fg-muted, #6b7280);
+}
+
+.pct { font-weight: 600; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.flat { color: var(--openidea-fg-muted, #6b7280); }
+/* 关掉「涨跌幅染色」时用：和名称、现价同一个前景色，字重也回到常规，不再加粗。 */
+.mono { color: inherit; font-weight: 400; }
+
+.amount { color: var(--openidea-fg-muted, #6b7280); }
+
+.drop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--openidea-fg-muted, #6b7280);
+  cursor: pointer;
+  opacity: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.row:hover .drop { opacity: 1; }
+.drop:hover { background: var(--openidea-danger, #dc2626); color: #fff; }
+
+.dropdown {
+  position: absolute;
+  z-index: 20;
+  top: 30px;
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.3));
+  border-radius: 6px;
+  background: var(--openidea-bg-elevated, #fff);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.dropdown li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dropdown li.active { background: var(--openidea-bg-selected, rgba(59, 130, 246, 0.18)); }
+.dropdown li:hover { background: var(--openidea-bg-hover, rgba(128, 128, 128, 0.14)); }
+.dropdown .d-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dropdown .d-code { font-size: 11px; color: var(--openidea-fg-muted, #6b7280); font-variant-numeric: tabular-nums; }
+.dropdown .d-market {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--openidea-fg-muted, #6b7280);
+  border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.dropdown .d-empty { color: var(--openidea-fg-muted, #6b7280); cursor: default; }
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+}
+
+.empty-title { margin: 0; font-weight: 600; }
+.empty-text { margin: 0; color: var(--openidea-fg-muted, #6b7280); font-size: 12px; }
+
+.empty-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.empty-samples button {
+  padding: 4px 8px;
+  border: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  background: transparent;
+  color: var(--openidea-link, var(--openidea-accent, #3b82f6));
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.empty-samples button:hover { background: var(--openidea-bg-hover, rgba(128, 128, 128, 0.12)); }
+
+.foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--openidea-fg-muted, #6b7280);
+  border-top: 1px solid var(--openidea-border, rgba(128, 128, 128, 0.22));
+}
+
+.dot::before { content: "·"; }

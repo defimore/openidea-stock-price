@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>自选股</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4" />
+        <path d="M10.4 10.4 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+      </svg>
+      <input id="search" type="text" autocomplete="off" spellcheck="false"
+             placeholder="搜索名称或代码，如 茅台 / 600519" aria-label="搜索股票" />
+      <kbd class="hint" id="search-hint">Enter 添加</kbd>
+      <ul class="dropdown" id="dropdown" hidden></ul>
+    </div>
+    <button id="refresh" class="icon-btn" title="立即刷新" aria-label="立即刷新">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M13 8a5 5 0 1 1-1.7-3.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        <path d="M13.2 2.4v3.1h-3.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <div class="table-head" id="head">
+    <span class="col-name">名称 / 代码</span>
+    <span class="col-price">现价</span>
+    <span class="col-pct">涨跌幅</span>
+    <span class="col-amount">成交额</span>
+    <span class="col-act"></span>
+  </div>
+
+  <ul id="rows" class="rows"></ul>
+
+  <div id="empty" class="empty" hidden>
+    <p class="empty-title">还没有自选</p>
+    <p class="empty-text">在上面的框里输入股票名称或代码，回车加入。</p>
+    <div class="empty-samples">
+      <button data-symbol="sh600519" data-name="贵州茅台">贵州茅台 600519</button>
+      <button data-symbol="sz300750" data-name="宁德时代">宁德时代 300750</button>
+      <button data-symbol="sz000001" data-name="平安银行">平安银行 000001</button>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <span id="count">0 只</span>
+    <span class="dot"></span>
+    <span id="updated">等待行情…</span>
+    <span class="dot"></span>
+    <span id="cadence">每 15 秒</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

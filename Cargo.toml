@@ -1,0 +1,22 @@
+[package]
+name = "stock-price"
+version = "0.1.7"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# SDK 版本要与 OpenIDEA 对齐（0.1.59 → tag v0.1.59）。
+# 本机网络慢时，可以在不提交的 .cargo/config.toml 里把这个 git 源 patch 到本地源码副本：
+#   [patch."https://github.com/l0ng-ai/openidea"]
+#   openidea-plugin = { path = "F:/tools/openidea-src/sdk/rust/openidea-plugin" }
+openidea-plugin = { git = "https://github.com/l0ng-ai/openidea", tag = "v0.1.59" }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

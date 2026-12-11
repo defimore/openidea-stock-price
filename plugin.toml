@@ -1,0 +1,53 @@
+id = "zry.stock-price"
+name = "Stock Watch"
+version = "0.1.7"
+description = "底部「自选股」面板：按名称或代码搜索沪深京 A 股加入自选，列表显示现价与涨跌，支持手动刷新和自动刷新。不需要 API Key，不收集任何数据。"
+authors = ["zry"]
+license = "MIT"
+categories = ["tools"]
+change-notes = "0.1.7 — 插件图标换成双 K 线；关掉「涨跌幅染色」后字重回常规。"
+engines.openidea = "^1.22"
+# 插件自身的图标（设置 › 插件、市场卡片）：实心上行折线图，亮/暗各一份。
+icon = "icons/icon.svg"
+icon-dark = "icons/icon-dark.svg"
+wasm = "dist/plugin.wasm"
+activation = ["on-view:watchlist", "on-schedule:60"]
+
+[capabilities]
+# 搜索联想、A 股实时快照（东财）、备用行情（腾讯）。只读公开行情，不发任何用户数据。
+required = ["net:smartbox.gtimg.cn", "net:push2.eastmoney.com", "net:qt.gtimg.cn"]
+
+[[contributes.views]]
+id = "watchlist"
+title = "自选股"
+icon = "icons/stock.svg"
+location = "bottom"
+web = "web/index.html"
+
+[[contributes.commands]]
+id = "refresh"
+title = "Stock Watch: 刷新自选"
+category = "Stock Watch"
+
+[[contributes.commands]]
+id = "open"
+title = "Stock Watch: 打开自选面板"
+category = "Stock Watch"
+
+[contributes.settings]
+title = "Stock Watch"
+
+[[contributes.settings.pages]]
+id = "display"
+title = "行情与显示"
+schema = "settings.schema.json"
+
+# 面板被误关掉（View › Tool Windows 里取消勾选）后，不用记菜单：设置页点一下就能叫回来。
+# 页面动作会先保存待应用的设置，再执行声明的命令。
+[[contributes.settings.pages.actions]]
+title = "显示自选面板"
+command = "open"
+
+[[contributes.settings.pages.actions]]
+title = "立即刷新行情"
+command = "refresh"

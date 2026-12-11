@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Stock Watch",
+  "type": "object",
+  "properties": {
+    "refresh_secs": {
+      "type": "integer",
+      "title": "自动刷新间隔（秒）",
+      "description": "面板打开时每 N 秒刷新一次行情，5 到 600。改完 20 秒内生效。",
+      "minimum": 5,
+      "maximum": 600,
+      "default": 15
+    },
+    "auto_refresh": {
+      "type": "boolean",
+      "title": "自动刷新",
+      "description": "关闭后只在点刷新按钮时更新。",
+      "default": true
+    },
+    "pct_color": {
+      "type": "boolean",
+      "title": "涨跌幅染色",
+      "description": "关闭后涨跌幅与股票名、现价同一个颜色，只靠数字看涨跌，界面更安静。改完 20 秒内生效。",
+      "default": true
+    },
+    "red_up": {
+      "type": "boolean",
+      "title": "红涨绿跌",
+      "description": "A 股习惯。关闭则为绿涨红跌（欧美习惯）。关掉「涨跌幅染色」后这一项不起作用。",
+      "default": true
+    },
+    "show_amount": {
+      "type": "boolean",
+      "title": "显示成交额",
+      "default": true
+    },
+    "show_range": {
+      "type": "boolean",
+      "title": "显示今日最高 / 最低",
+      "default": true
+    }
+  }
+}

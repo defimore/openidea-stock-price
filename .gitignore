@@ -1,0 +1,10 @@
+/target
+/dist
+Cargo.lock
+# 签名私钥：绝不能提交，泄露等于别人能以你的名义发布
+.publish
+# 本机专用（把 SDK 的 git 源 patch 到本地源码副本）
+/.cargo
+# 本地自建市场与临时目录
+/market
+/.sdk
