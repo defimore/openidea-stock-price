@@ -1,0 +1,11 @@
+# 提交到 l0ng-ai/openidea-plugins 的 plugins/zry.stock-price.toml
+#
+# repository 必须是公开的、开源许可的源码仓库 —— 登记仓库的审核规则要求
+# 包由该仓库构建，README 里还要说明每个高权限（这里是 net:）的用途。
+# package 指向本仓库 release 里的包，sha256 必须与该文件完全一致，否则 CI 与安装都会拒绝。
+repository = "https://github.com/defimore/openidea-stock-price"
+
+[[versions]]
+version = "0.1.7"
+package = "https://github.com/defimore/openidea-stock-price/releases/download/v0.1.7/zry.stock-price-0.1.7.oiplugin"
+sha256 = "87ce06a9f1ed19093ac8b188ed360580e66553c90aceb33cb663dd89233f4f1d"
