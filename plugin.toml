@@ -1,11 +1,11 @@
 id = "zry.stock-price"
 name = "Stock Watch"
-version = "0.1.11"
+version = "0.1.12"
 description = "底部「自选股」面板：按名称或代码搜索沪深京 A 股加入自选，列表显示现价与涨跌，支持手动刷新和自动刷新。不需要 API Key，不收集任何数据。"
 authors = ["zry"]
 license = "MIT"
 categories = ["tools"]
-change-notes = "0.1.11 — 每轮推送都是整份快照：接口这轮漏掉的股票沿用上一次的价格并标「延迟」，不再出现只剩第一只有价的情况。"
+change-notes = "0.1.12 — 修腾讯备用行情只认第一条记录的问题（正文里每条记录以「分号+换行」分隔）：东财一轮失败时，下面几只不会再一直停在「延迟」。从未拿到过价的行也不再误标「延迟」，只显示「—」。"
 engines.openidea = "^1.22"
 # 插件自身的图标（设置 › 插件、市场卡片）：实心上行折线图，亮/暗各一份。
 icon = "icons/icon.svg"

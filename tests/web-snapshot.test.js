@@ -225,6 +225,21 @@ function quote(entry, price, pct) {
   check("底栏报告 1 只延迟", panel.updated.textContent.includes("1 只延迟"), panel.updated.textContent);
 }
 
+/* 6. 从没拿到过价的行：只留「—」，不要挂「延迟」——没有旧价就没得延迟。 */
+{
+  console.log("\n空价行");
+  const panel = loadPanel();
+  panel.push({ op: "state", settings: SETTINGS, symbols: [A, B] });
+  panel.push({
+    op: "quotes",
+    items: [quote(A, 100.0, 1.01), { ...quote(B, null, null), delayed: false }],
+  });
+  const rowB = rowOf(panel.rows.innerHTML, B.symbol);
+  check("B 的价格是「—」", rowB.includes("—"), rowB);
+  check("B 不标「延迟」", !rowB.includes("延迟"), rowB);
+  check("底栏不报延迟", !panel.updated.textContent.includes("延迟"), panel.updated.textContent);
+}
+
 console.log(`\n${checks - failures}/${checks} 通过`);
 if (failures > 0) {
   process.exitCode = 1;

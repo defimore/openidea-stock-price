@@ -520,56 +520,66 @@ fn fetch_tencent(entries: &[Entry]) -> Result<Vec<Quote>, String> {
             return Err(format!("备用行情接口返回 HTTP {}", response.status));
         }
         // 正文是 GBK：只取 ASCII 的数字段，名称用自选里的。
-        let body = String::from_utf8_lossy(&response.body);
-        for line in body.split(';') {
-            let Some(eq) = line.find('=') else { continue };
-            let head = &line[..eq];
-            let rest = &line[eq + 1..];
-            let payload = rest.trim().trim_matches('"');
-            let parts: Vec<&str> = payload.split('~').collect();
-            if parts.len() < 35 {
-                continue;
-            }
-            let Some(entry) = chunk.iter().find(|e| e.symbol == head.trim_start_matches("v_")) else {
-                continue;
-            };
-            let price = parse_num(parts[3]);
-            let prev = parse_num(parts[4]);
-            // 涨跌、涨跌幅、最高、最低紧跟 14 位时间戳。
-            let stamp = parts.iter().position(|p| p.len() == 14 && p.chars().all(|c| c.is_ascii_digit()));
-            let (change, pct, high, low) = match stamp {
-                Some(i) => (
-                    parts.get(i + 1).and_then(|v| parse_num(v)),
-                    parts.get(i + 2).and_then(|v| parse_num(v)),
-                    parts.get(i + 3).and_then(|v| parse_num(v)),
-                    parts.get(i + 4).and_then(|v| parse_num(v)),
-                ),
-                None => (None, None, None, None),
-            };
-            let amount = parts.iter().find(|p| p.contains('/')).and_then(|p| {
-                let mut it = p.split('/');
-                let _ = it.next();
-                let _ = it.next();
-                it.next().and_then(parse_num)
-            });
-            out.push(Quote {
-                symbol: entry.symbol.clone(),
-                name: entry.name.clone(),
-                price,
-                prev,
-                change,
-                pct,
-                open: parse_num(parts[5]),
-                high,
-                low,
-                volume: parse_num(parts[6]),
-                amount,
-                stale: price.is_none() && prev.is_some(),
-                delayed: false,
-            });
-        }
+        out.extend(parse_tencent(&String::from_utf8_lossy(&response.body), chunk));
     }
     Ok(out)
+}
+
+/// 把腾讯正文里属于 `chunk` 的每一段解成行情。
+///
+/// 正文形如 `v_sz002272="…";\nv_sz002368="…";\n` —— 每条之间是 `;\n`，所以第 2 条起 key
+/// 前面带着换行。不 trim 就只有第一只能匹配上：东财一轮失败时，列表里只剩最上面那只有价，
+/// 其余永远补不上，一直挂在「延迟」上。
+fn parse_tencent(body: &str, chunk: &[Entry]) -> Vec<Quote> {
+    let mut out = Vec::new();
+    for line in body.split(';') {
+        let Some(eq) = line.find('=') else { continue };
+        let Some(symbol) = line[..eq].trim().strip_prefix("v_") else { continue };
+        let rest = &line[eq + 1..];
+        let payload = rest.trim().trim_matches('"');
+        let parts: Vec<&str> = payload.split('~').collect();
+        if parts.len() < 35 {
+            continue;
+        }
+        let Some(entry) = chunk.iter().find(|e| e.symbol == symbol) else {
+            continue;
+        };
+        let price = parse_num(parts[3]);
+        let prev = parse_num(parts[4]);
+        // 涨跌、涨跌幅、最高、最低紧跟 14 位时间戳。
+        let stamp = parts.iter().position(|p| p.len() == 14 && p.chars().all(|c| c.is_ascii_digit()));
+        let (change, pct, high, low) = match stamp {
+            Some(i) => (
+                parts.get(i + 1).and_then(|v| parse_num(v)),
+                parts.get(i + 2).and_then(|v| parse_num(v)),
+                parts.get(i + 3).and_then(|v| parse_num(v)),
+                parts.get(i + 4).and_then(|v| parse_num(v)),
+            ),
+            None => (None, None, None, None),
+        };
+        let amount = parts.iter().find(|p| p.contains('/')).and_then(|p| {
+            let mut it = p.split('/');
+            let _ = it.next();
+            let _ = it.next();
+            it.next().and_then(parse_num)
+        });
+        out.push(Quote {
+            symbol: entry.symbol.clone(),
+            name: entry.name.clone(),
+            price,
+            prev,
+            change,
+            pct,
+            open: parse_num(parts[5]),
+            high,
+            low,
+            volume: parse_num(parts[6]),
+            amount,
+            stale: price.is_none() && prev.is_some(),
+            delayed: false,
+        });
+    }
+    out
 }
 
 /// 这一轮还拿不到现价的自选：主源整只没返回，或只给了昨收这类静态字段。
@@ -645,10 +655,10 @@ fn snapshot(entries: &[Entry], round: Vec<Quote>, previous: &[Quote]) -> Vec<Quo
                 // 这一轮只给了静态字段（昨收）：有旧价就顶上去，没有就如实显示昨收。
                 Some(quote) => carried.unwrap_or_else(|| quote.clone()),
                 // 整只没返回：沿用上一次的价，没有就留空价。
+                // 「延迟」说的是「这个是上一次的价」，从没拿到过价就没得延迟，空着即可。
                 None => carried.unwrap_or_else(|| Quote {
                     symbol: entry.symbol.clone(),
                     name: entry.name.clone(),
-                    delayed: true,
                     ..Quote::default()
                 }),
             }
@@ -986,6 +996,8 @@ mod tests {
     }
 
     /// 腾讯 `v_<symbol>="1~名称~代码~现价~昨收~…"`，凑够解析器要的 35 段。
+    ///
+    /// 每条之间必须是 `;\n` —— 真实接口就是这么回的，用 `;` 拼会把这个坑盖掉。
     fn tx_body(rows: &[(&str, &str, &str)]) -> String {
         rows.iter()
             .map(|(symbol, price, prev)| {
@@ -1009,7 +1021,7 @@ mod tests {
                 while parts.len() < 35 {
                     parts.push("-".into());
                 }
-                format!("v_{symbol}=\"{}\";", parts.join("~"))
+                format!("v_{symbol}=\"{}\";\n", parts.join("~"))
             })
             .collect()
     }
@@ -1077,6 +1089,53 @@ mod tests {
             .collect();
         assert_eq!(tx.len(), 1, "{tx:?}");
         assert!(tx[0].contains("sz000001") && !tx[0].contains("sh600519"), "{}", tx[0]);
+    }
+
+    /// 东财整轮失败（连接被掐断是常事）：腾讯一段正文就够，三只都必须拿到价。
+    ///
+    /// 正文里第 2 条起 key 前面带换行，曾经只有第一条能匹配上 —— 表现就是「只有最上面
+    /// 那只有价，下面两只一直显示延迟」。
+    #[test]
+    fn fallback_fills_every_symbol_from_one_tencent_response() {
+        let host = net_host(|req| {
+            if req.url.starts_with("https://push2.eastmoney.com") {
+                return Err(Error::Failed("连接被重置".to_owned()));
+            }
+            if req.url.starts_with("https://qt.gtimg.cn") {
+                return ok_text(tx_body(&[
+                    ("sz002272", "12.56", "13.95"),
+                    ("sz002368", "12.35", "12.59"),
+                    ("sz002384", "72.79", "74.43"),
+                ]));
+            }
+            panic!("不该请求 {}", req.url);
+        });
+        let mut plugin = plugin_with(three_entries());
+        let ctx = host.invocation();
+        plugin.handle(VIEW, ViewEvent::Message(r#"{"op":"refresh"}"#.to_owned()), &ctx).unwrap();
+
+        let push = last_push(&host);
+        assert_eq!(price_of(&push, "sz002272"), Some(12.56));
+        assert_eq!(price_of(&push, "sz002368"), Some(12.35), "第 2 只要能解析");
+        assert_eq!(price_of(&push, "sz002384"), Some(72.79), "第 3 只要能解析");
+        for symbol in ["sz002272", "sz002368", "sz002384"] {
+            assert_eq!(delayed_of(&push, symbol), Some(false), "{symbol} 有实时价就不该标延迟");
+        }
+    }
+
+    /// 腾讯正文用 `\r\n` 分隔时同样要认。
+    #[test]
+    fn fallback_trims_crlf_between_tencent_lines() {
+        let body = tx_body(&[("sz002272", "12.56", "13.95"), ("sz002368", "12.35", "12.59")])
+            .replace('\n', "\r\n");
+        let quotes = parse_tencent_body(&body, &three_entries());
+        assert_eq!(quotes.len(), 2, "{quotes:?}");
+        assert_eq!(quotes[1].symbol, "sz002368");
+    }
+
+    /// 拿一段腾讯正文走一遍解析（只测解析本身，不发请求）。
+    fn parse_tencent_body(body: &str, entries: &[Entry]) -> Vec<Quote> {
+        parse_tencent(body, entries)
     }
 
     /// 东财整只没返回 B：同样要补，不能因为 A 有价就跳过。
@@ -1184,13 +1243,17 @@ mod tests {
     }
 
     /// 从没拿到过价的股票也要占一行（空价），不能从快照里消失。
+    ///
+    /// 但别标「延迟」：延迟的意思是「这一轮用的是上一次的价」，从没有过价就没得延迟，
+    /// 面板只显示一个「—」。
     #[test]
     fn snapshot_never_drops_a_watchlist_row() {
         let entries = three_entries();
         let snapshot = snapshot(&entries, vec![priced("sz002272", "川润股份", 12.56)], &[]);
         assert_eq!(snapshot.len(), entries.len());
         assert_eq!(snapshot[0].price, Some(12.56));
-        assert!(snapshot[1].price.is_none() && snapshot[1].delayed, "空价也要标延迟");
+        assert!(snapshot[1].price.is_none(), "{:?}", snapshot[1]);
+        assert!(!snapshot[1].delayed, "没有旧价就不是延迟");
         assert_eq!(snapshot[2].symbol, "sz002384");
     }
 

@@ -26,6 +26,8 @@ const state = {
   searchTerm: "",
   refreshTimer: 0,
   syncTimer: 0,
+  retryTimer: 0,
+  lagSince: 0,
   gotState: false,
   busy: false,
   updatedLabel: "",
@@ -103,9 +105,8 @@ function mergeSettings(incoming) {
 }
 
 /**
- * 插件推来的是一整份快照，不是增量。所以这一轮没返回的行必须跟着失效：接口漏返回
- * （东财 data.diff 少了某只、腾讯也没补上）时如果继续挂着上一轮的价格，底部时间已经
- * 往前走了，行里却是旧价 —— 等于把上一次的结果算进这一次成功的刷新里。
+ * 插件推来的是一整份快照，不是增量：自选里的每一只都在里面，没价的行也在（空价）。
+ * 所以这里直接整份替换缓存，不在本次快照里的（刚被删掉的）才清掉。
  */
 function applyQuotes(items) {
   const returned = new Set();
@@ -119,9 +120,21 @@ function applyQuotes(items) {
     if (!returned.has(key)) state.quotes.delete(key);
   }
   clearTimeout(state.syncTimer);
+  clearTimeout(state.retryTimer);
   state.busy = false;
   el.refresh.classList.remove("busy");
   state.updatedLabel = `${clock()} 更新`;
+  // 这轮还有行没拿到价（或沿用的是旧价）：3 秒后单独补一次，别把「延迟」挂到下一轮
+  // （用户设的节奏可能是 15 秒甚至更久）。只在这次「掉价」的前 30 秒里补，接口整个挂掉时
+  // 不会一直空转，停牌这类永远没有价的票也不会把节奏永久变成 3 秒。
+  const lagging = items.some((item) => item.delayed === true || item.price === null);
+  if (!lagging) {
+    state.lagSince = 0;
+  } else if (state.settings.autoRefresh) {
+    const now = Date.now();
+    if (!state.lagSince) state.lagSince = now;
+    if (now - state.lagSince < 30_000) state.retryTimer = setTimeout(requestRefresh, 3000);
+  }
   render();
 }
 
