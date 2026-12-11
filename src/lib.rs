@@ -210,6 +210,20 @@ impl StockWatch {
         self.send(&format!(r#"{{"op":"settings","settings":{}}}"#, self.settings.json()));
     }
 
+    /// 把内存里的设置快照与 settings.toml 对齐；真的变了返回 true。
+    ///
+    /// 设置页写盘不会通知插件（`on-schedule` 心跳要等实例被回收，面板开着时永远等不到），
+    /// 所以每条 web 消息进来都重读一次 —— 否则 `config` 回的是激活时的旧快照，面板看起来"没生效"。
+    fn sync_settings(&mut self) -> bool {
+        let latest = Settings::read();
+        if latest.signature() == self.settings_signature {
+            return false;
+        }
+        self.settings = latest;
+        self.settings_signature = self.settings.signature();
+        true
+    }
+
     /// 拉一轮行情并推给面板；先东方财富，缺价再补腾讯。
     fn refresh(&mut self) {
         self.ensure_loaded();
@@ -296,10 +310,7 @@ impl Plugin for StockWatch {
             }
             // 60 秒心跳兜底：面板平时自己每 20 秒问一次设置，这里只在网页没问的空档补一下。
             self.ensure_loaded();
-            let latest = Settings::read();
-            if latest.signature() != self.settings_signature {
-                self.settings = latest;
-                self.settings_signature = self.settings.signature();
+            if self.sync_settings() {
                 self.send_state();
             }
         }
@@ -317,6 +328,8 @@ impl Views for StockWatch {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()) };
         let field = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_owned();
         self.ensure_loaded();
+        // 设置页改完只落盘，不通知插件；先对齐一次，下面每条回复才带得上新值。
+        self.sync_settings();
         match value.get("op").and_then(|v| v.as_str()).unwrap_or("") {
             "ready" => {
                 self.send_state();
@@ -821,6 +834,29 @@ mod tests {
         assert!(message.contains(r#""op":"settings""#), "{message}");
         assert!(message.contains(r#""pctColor":false"#), "{message}");
         assert!(message.contains(r#""redUp":true"#), "{message}");
+    }
+
+    /// 设置页改完只落盘、不通知插件：已经在运行的实例必须在下次面板轮询时读到新值。
+    /// 旧实现里 `config` 回的是激活时的快照，所以面板看起来"根本没生效"。
+    #[test]
+    fn settings_changed_while_running_reach_the_panel() {
+        let host = MockHost::install();
+        let mut plugin = StockWatch::default();
+        plugin.ensure_loaded();
+        plugin.send_settings();
+        let before = host.view_messages().pop().expect("一条设置推送").1;
+        assert!(before.contains(r#""redUp":true"#), "{before}");
+
+        host.set_setting("red_up", "false");
+        host.set_setting("show_amount", "false");
+        assert!(plugin.sync_settings(), "改过的设置要能被发现");
+        plugin.send_settings();
+        let after = host.view_messages().pop().expect("第二条设置推送").1;
+        assert!(after.contains(r#""redUp":false"#), "{after}");
+        assert!(after.contains(r#""showAmount":false"#), "{after}");
+
+        // 设置没再变就不该每 5 秒重建一次状态（页面会反复重排）。
+        assert!(!plugin.sync_settings());
     }
 
     #[test]

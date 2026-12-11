@@ -388,10 +388,11 @@ const hello = setInterval(() => {
 }, 700);
 
 // 设置页改完要给面板知道。插件的 60 秒心跳只在实例被回收后才触发（实例活着时会被
-// 跳过，最多耽误 5 分钟），所以这里主动问：20 秒一次，切回窗口时再问一次。
+// 跳过，最多耽误 5 分钟），所以这里主动问：5 秒一次，切回窗口时再问一次。
+// 一问一答只是读一次设置文件，代价很低；20 秒太迟钝，勾完复选框盯着列表会以为没生效。
 setInterval(() => {
   if (!document.hidden) post({ op: "config" });
-}, 20_000);
+}, 5_000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) post({ op: "config" });
 });

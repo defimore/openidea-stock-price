@@ -6,7 +6,7 @@
     "refresh_secs": {
       "type": "integer",
       "title": "自动刷新间隔（秒）",
-      "description": "面板打开时每 N 秒刷新一次行情，5 到 600。改完 20 秒内生效。",
+      "description": "面板打开时每 N 秒刷新一次行情，5 到 600。改完几秒内生效（面板每 5 秒问一次）。",
       "minimum": 5,
       "maximum": 600,
       "default": 15
@@ -20,7 +20,7 @@
     "pct_color": {
       "type": "boolean",
       "title": "涨跌幅染色",
-      "description": "关闭后涨跌幅与股票名、现价同一个颜色，只靠数字看涨跌，界面更安静。改完 20 秒内生效。",
+      "description": "关闭后涨跌幅与股票名、现价同一个颜色，只靠数字看涨跌，界面更安静。改完几秒内生效（面板每 5 秒问一次）。",
       "default": true
     },
     "red_up": {
